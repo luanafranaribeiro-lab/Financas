@@ -369,7 +369,7 @@ button,a,[data-act]{-webkit-tap-highlight-color:transparent;touch-action:manipul
 <div class="tab" id="t-metas"></div>
 <div class="tab" id="t-negocios"></div>
 
-<footer>Pra planejar e acompanhar. Não é consultoria financeira.<br><span style="opacity:.6" id="verTxt">versão 19/11 · 1</span></footer>
+<footer>Pra planejar e acompanhar. Não é consultoria financeira.<br><span style="opacity:.6" id="verTxt">versão 03/12 · 1</span></footer>
 </main>
 
 <nav class="bn"><div class="in" role="tablist">
@@ -592,11 +592,16 @@ function abaterPai(v,origem){let rest=Math.round(v*100)/100;const out=[];
     (a.abatimentos=a.abatimentos||[]).push({valor:t,data:HOJE,origem});if(apFalta(a)<=0.004)a.pago={via:"abatimento",data:HOJE};out.push({a,t});rest=Math.round((rest-t)*100)/100}
   return {out,rest}}
 function planoPai(v){let rest=v;const out=[];for(const a of dividaPai()){if(rest<=0.004)break;const t=Math.min(rest,apFalta(a));out.push({a,t});rest-=t}return {out,rest:Math.round(rest*100)/100}}
+/* parcela de meta (ex.: empréstimo do carro) que cai no mês k: número da parcela ou null */
+const mDiff=(a,b)=>{const [y1,m1]=a.split("-").map(Number),[y2,m2]=b.split("-").map(Number);return (y2-y1)*12+(m2-m1)};
+function metaParcK(m,k){const n=+m.parcelas||0,vp=+m.valorParcela||0;if(!n||!vp||!m.inicio)return null;const i=mDiff(m.inicio,k);return i>=0&&i<n?i+1:null}
+const metasDoMes=k=>S.metas.filter(m=>metaParcK(m,k)&&!(S.metaPagas||{})[k+"|"+m.id]);
 function pendentes(k){
   const out=[];
   if(k<FAT_MESES[0])return out; /* o controle de contas começa em outubro/26 */
   S.fixos.filter(f=>f[2]!=="cartao").forEach(f=>{ if(!S.fixosPagos[k+"|"+f[0]]) out.push({tipo:"fixo",key:k+"|"+f[0],desc:f[0],valor:fxV(f,k),e:"📌",mudou:(S.fixoMes||{})[k+"|"+f[0]]!=null}); });
   S.aPagar.filter(a=>a.mes===k&&!a.pago&&apFalta(a)>0.004).forEach(a=>out.push({tipo:"conta",key:a.id,desc:a.desc+(+a.pagoValor>0?` (falta ${brl(apFalta(a))})`:""),valor:apFalta(a),e:a.credor==="pai"?"👨":"🔧"}));
+  metasDoMes(k).forEach(m=>out.push({tipo:"meta",key:k+"|"+m.id,desc:`Parcela ${metaParcK(m,k)}/${+m.parcelas} · ${m.nome}`,valor:+m.valorParcela,e:m.e||"🎯"}));
   if(FAT_MESES.includes(k)){const fz=faturaDe(k); if(!fz.paga&&fz.falta>0) out.push({tipo:"fatura",key:k,desc:fz.pagoParc?"Fatura Sicredi (resto)":"Fatura Sicredi",valor:fz.falta,e:"💳"});}
   return out;
 }
@@ -613,7 +618,7 @@ function projMes(k){
   const tatDev=tatDevolve(k), ent2=Math.round((sal+vale)*100)/100; /* o que a tattoo deve não conta: só entra quando ela pagar de verdade */
   const fix=sum(S.fixos.filter(f=>f[2]!=="cartao"),f=>fxV(f,k));
   const contas=S.aPagar.filter(a=>a.mes===k&&!a.pago&&apFalta(a)>0.004), ct=sum(contas,apFalta);
-  const mts=S.metas.filter(m=>+m.valorParcela>0&&(+m.pagas||0)<(+m.parcelas||0)), mt=sum(mts,m=>+m.valorParcela);
+  const mts=metasDoMes(k), mt=sum(mts,m=>+m.valorParcela);
   const entra=sal+vale, sai=Math.round((fat+fix+ct+mt)*100)/100; /* só contas certas, sem estimativa */
   return {sal,vale,tatDev,entra:ent2,fat,fatTat:fz.tat,fix,ct,contas,mt,mts,dd,ddAuto:P.diaDia==null,med,sai,sobra:Math.round((ent2-sai)*100)/100};
 }
@@ -748,12 +753,13 @@ function sheetListaPagar(){
   openSheet(`<div style="display:flex;justify-content:space-between;align-items:center"><h3>Pra pagar</h3><button class="x" data-act="fechar" aria-label="Fechar">×</button></div>
   <div class="monthnav" style="margin:10px 0 4px"><button data-act="listaMes" data-d="-1" aria-label="Mês anterior">‹</button><b>${mfull(curHome)}</b><button data-act="listaMes" data-d="1" aria-label="Próximo mês">›</button></div>
   <div style="font-family:var(--display);font-size:30px;font-weight:800;margin:6px 0 8px" class="num">${brl(pendT)}</div>
-  ${pend.length?pend.map(p=>`<div class="item"><div class="dot" style="background:var(--well)">${p.e}</div>${p.tipo==="fixo"?`<div class="tx" data-act="fxMes" data-n="${esc(p.desc)}" data-k="${curHome}" style="cursor:pointer"><div>${esc(p.desc)} <span class="edpen" aria-hidden="true">✎</span></div><span class="muted">${p.mudou?"Valor ajustado neste mês":"Fixo do mês"}</span></div>`:`<div class="tx"><div>${esc(p.desc)}</div><span class="muted">${p.tipo==="fatura"?(()=>{const fz=faturaDe(p.key),ft=Math.round((fz.tat+tatAtrasado(p.key))*100)/100;return fz.pagoParc?`Já pago ${brl(fz.pagoParc)}${ft&&fz.falta<=ft+0.004?" · o resto é da tattoo":""}`:ft?`Do teu bolso: <b>${brl(Math.max(0,p.valor-ft))}</b> · ${brl(ft)} é da tattoo`:"Cartão"})():"Conta a pagar"}</span></div>`}<span class="val">${brl(p.valor)}</span><button class="btn sm" data-act="pagar" data-t="${p.tipo}" data-k="${esc(p.key)}" data-v="${p.valor}">Pagar</button></div>`).join(""):`<div class="empty">Tudo pago neste mês 🎉</div>`}
+  ${pend.length?pend.map(p=>`<div class="item"><div class="dot" style="background:var(--well)">${p.e}</div>${p.tipo==="fixo"?`<div class="tx" data-act="fxMes" data-n="${esc(p.desc)}" data-k="${curHome}" style="cursor:pointer"><div>${esc(p.desc)} <span class="edpen" aria-hidden="true">✎</span></div><span class="muted">${p.mudou?"Valor ajustado neste mês":"Fixo do mês"}</span></div>`:`<div class="tx"><div>${esc(p.desc)}</div><span class="muted">${p.tipo==="fatura"?(()=>{const fz=faturaDe(p.key),ft=Math.round((fz.tat+tatAtrasado(p.key))*100)/100;return fz.pagoParc?`Já pago ${brl(fz.pagoParc)}${ft&&fz.falta<=ft+0.004?" · o resto é da tattoo":""}`:ft?`Do teu bolso: <b>${brl(Math.max(0,p.valor-ft))}</b> · ${brl(ft)} é da tattoo`:"Cartão"})():p.tipo==="meta"?"Parcela da meta":"Conta a pagar"}</span></div>`}<span class="val">${brl(p.valor)}</span><button class="btn sm" data-act="pagar" data-t="${p.tipo}" data-k="${esc(p.key)}" data-v="${p.valor}">Pagar</button></div>`).join(""):`<div class="empty">Tudo pago neste mês 🎉</div>`}
   ${pagas.length?`<details style="margin-top:6px"><summary>Já pagas (${pagas.length} · ${brl(sum(pagas,p=>p.valor))})</summary><div style="margin-top:4px">${pagas.map(p=>`<div class="item" style="padding:9px 0;opacity:.75"><div class="dot" style="background:var(--mint-bg)">✓</div><div class="tx"><div style="font-weight:500">${esc(p.desc)}</div><span class="muted">${esc(p.como)}</span></div><span class="val">${brl(p.valor)}</span></div>`).join("")}</div></details>`:""}`);
 }
 function pagosDoMes(k){const out=[];
   S.fixos.filter(f=>f[2]!=="cartao").forEach(f=>{const p=S.fixosPagos[k+"|"+f[0]];if(p)out.push({desc:f[0],valor:+p.valor||+f[1]||0,como:"Fixo · "+(conta(p.conta)?.nome||"")})});
   S.aPagar.filter(a=>a.mes===k&&(a.pago||+a.pagoValor>0)).forEach(a=>out.push({desc:a.desc,valor:+a.pagoValor||+a.valor||0,como:a.pago&&a.pago.conta?"Pago do "+(conta(a.pago.conta)?.nome||""):"Abatido por projeto"}));
+  S.metas.forEach(m=>{const p=(S.metaPagas||{})[k+"|"+m.id];if(p)out.push({desc:`Parcela ${metaParcK(m,k)||""}/${+m.parcelas} · ${m.nome}`,valor:+p.valor||0,como:"Meta · "+(conta(p.conta)?.nome||"")})});
   const fp=S.faturaPaga[k]; if(fp)out.push({desc:"Fatura Sicredi",valor:+fp.valor||0,como:"Cartão · "+(conta(fp.conta)?.nome||"")});
   ((S.faturaParc||{})[k]||[]).forEach(p=>out.push({desc:"Fatura Sicredi (pedaço)",valor:+p.valor||0,como:`${dBR(p.data)} · ${conta(p.conta)?.nome||""}`}));
   return out}
@@ -863,6 +869,8 @@ function rMetas(){
       <label class="f">Nº de parcelas<input type="text" inputmode="numeric" data-mt="${i}" data-f="parcelas" value="${+m.parcelas||""}"></label>
       <label class="f">Valor da parcela<input type="text" inputmode="decimal" data-mt="${i}" data-f="valorParcela" value="${inV0(m.valorParcela)}"></label>
       <label class="f">Parcelas pagas<input type="text" inputmode="numeric" data-mt="${i}" data-f="pagas" value="${+m.pagas||""}"></label>
+      <label class="f" style="grid-column:1/-1">1ª parcela em<input type="month" data-mt="${i}" data-f="inicio" value="${m.inicio||""}"></label>
+      ${+m.parcelas&&+m.valorParcela?`<p class="muted" style="grid-column:1/-1;margin:0;font-size:12px">${m.inicio?`As parcelas aparecem no "Pra pagar" de ${mshort(m.inicio)} até ${mshort(shiftM(m.inicio,+m.parcelas-1))}. Cada uma que tu pagar abate do "falta pagar".`:`Coloca o mês da 1ª parcela pra elas aparecerem no "Pra pagar" de cada mês.`}</p>`:""}
     </div>
     <div style="margin-top:12px"><span class="muted" style="font-weight:600">O "já tenho" vem de qual conta?</span><div class="chips">
       <button class="chip" aria-pressed="${!m.conta}" data-act="metaConta" data-i="${i}" data-v="">✍️ Digito eu</button>
@@ -1377,6 +1385,7 @@ function pagar(t,k,v,contaId){
     if(v>=f.falta-0.004&&!f.pagoParc)S.faturaPaga[k]={conta:contaId,valor:v,data:HOJE};
     else{(S.faturaParc=S.faturaParc||{})[k]=[...(S.faturaParc[k]||[]),{id:uid(),conta:contaId,valor:Math.min(v,f.falta),data:HOJE}]}}
   else if(t==="fixo")S.fixosPagos[k]={conta:contaId,valor:v};
+  else if(t==="meta"){(S.metaPagas=S.metaPagas||{})[k]={conta:contaId,valor:v,data:HOJE};const m=S.metas.find(x=>x.id===k.split("|")[1]);if(m)m.pagas=Math.min(+m.parcelas||0,(+m.pagas||0)+1)}
   else {const a=S.aPagar.find(x=>x.id===k);if(a){a.pagoValor=+a.valor||0;a.pago={conta:contaId,data:HOJE}}}
   mexeSaldo(contaId,-v);
 }
@@ -1581,7 +1590,7 @@ function aplicaCampo(t){
   if(d.saldo!==undefined){S.contas[+d.saldo].saldo=num(t.value)}
   else if(d.fat){S.fatura[d.fat]=num(t.value)}
   else if(d.card){if(d.card==="limite")S.cartao.limite=num(t.value);else{const n=Math.round(num(t.value));if(n>=1&&n<=31)S.cartao[d.card]=n}}
-  else if(d.mt!==undefined){const m=S.metas[+d.mt];m[d.f]=["nome","e"].includes(d.f)?t.value:num(t.value)}
+  else if(d.mt!==undefined){const m=S.metas[+d.mt];m[d.f]=["nome","e","inicio"].includes(d.f)?t.value:num(t.value);metaAberta=+d.mt}
   else if(d.fx!==undefined){const f=S.fixos[+d.fx];f[+d.c]=d.c==="1"?num(t.value):t.value}
   else if(d.ap!==undefined){const x=S.aPagar[+d.ap];x[d.f]=d.f==="valor"?num(t.value):t.value}
   else if(d.proj){S.proj=S.proj||{};projOpen=true;S.proj[d.proj]=num(t.value);setTimeout(()=>{commit();if($("sheet").innerHTML)sheetProjecao()},0);return}

@@ -682,12 +682,13 @@ function porCategoria(k){
   return Object.entries(m).sort((a,b)=>b[1]-a[1]);
 }
 function metaInfo(m){
-  const cv=m.conta&&conta(m.conta), alvo=+m.alvo||0, tenho=cv?(+cv.saldo||0):(+m.tenho||0), emp=+m.emprestado||0, n=+m.parcelas||0, vp=+m.valorParcela||0, pg=Math.min(+m.pagas||0,n);
+  const cv=m.conta&&conta(m.conta), alvo=+m.alvo||0, tenho=cv?(+cv.saldo||0):(+m.tenho||0), emp=+m.emprestado||0, n=+m.parcelas||0, vp=+m.valorParcela||0, pg=Math.max(0,Math.min(+m.pagas||0,n));
   const totalFin=n*vp, juros=totalFin>0&&emp>0?totalFin-emp:0, restante=(n-pg)*vp;
   const disp=tenho+emp;                         /* o que eu tenho pra usar, com empréstimo */
-  const pct=alvo>0?Math.min(1,disp/alvo):(n>0?pg/n:0);
+  const parcelada=n>0&&vp>0, concluida=parcelada&&pg===n;
+  const pct=parcelada?pg/n:alvo>0?Math.min(1,disp/alvo):(n>0?pg/n:0);
   const pOwn=alvo>0?Math.min(1,tenho/alvo):0, pEmp=alvo>0?Math.max(0,Math.min(1,disp/alvo)-pOwn):0;
-  return {alvo,tenho,emp,disp,n,vp,pg,totalFin,juros,restante,pct,pOwn,pEmp,falta:Math.max(0,alvo-disp)};
+  return {alvo,tenho,emp,disp,n,vp,pg,totalFin,juros,restante,pct,pOwn,pEmp,parcelada,concluida,falta:Math.max(0,alvo-disp)};
 }
 
 /* ================= VISUAIS ================= */
@@ -700,6 +701,7 @@ function donut(parts,size=150,th=22,center=""){
 }
 /* anel com duas partes: dinheiro meu (cor cheia) + emprestado (mesma cor, clarinha) */
 function ring2(x,color,size=92,th=10){
+  if(x.parcelada)return ring(x.pct,color,size,th,(x.concluida?100:Math.min(99,Math.round(x.pct*100)))+"%");
   if(!x.alvo)return ring(x.pct,color,size,th,x.n?Math.round(x.pct*100)+"%":"—");
   const r=(size-th)/2,C=2*Math.PI*r,a=x.pOwn*C,b=x.pEmp*C,c=size/2;
   return `<svg viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="var(--well)" stroke-width="${th}"/>
@@ -745,7 +747,7 @@ function rInicio(){
     <span class="pc" style="color:var(--violet)">ver conta ›</span></button>`})()}
   </div></div>
   <h2>Metas</h2>
-  <div class="rings">${S.metas.map(m=>{const i=metaInfo(m);return `<div class="ring">${ring2(i,m.c||"#7B5CF0",92,10)}<b>${esc(m.e||"🎯")} ${esc(m.nome)}</b><div class="muted">${i.alvo?brl0(i.disp)+" de "+brl0(i.alvo):i.n?i.pg+" de "+i.n+" parcelas":brl0(i.tenho)+" guardado"}</div></div>`}).join("")}</div>`;
+  <div class="rings">${S.metas.map(m=>{const i=metaInfo(m);return `<div class="ring">${ring2(i,m.c||"#7B5CF0",92,10)}<b>${esc(m.e||"🎯")} ${esc(m.nome)}</b><div class="muted">${i.parcelada?(i.concluida?"Concluída 🎉":i.pg+" de "+i.n+" parcelas pagas"):i.alvo?brl0(i.disp)+" de "+brl0(i.alvo):i.n?i.pg+" de "+i.n+" parcelas":brl0(i.tenho)+" guardado"}</div></div>`}).join("")}</div>`;
 }
 function sheetListaPagar(){
   const pend=pendentes(curHome), pendT=sum(pend,p=>p.valor);
@@ -851,15 +853,16 @@ function rFaturas(){
 }
 
 function rMetas(){
-  $("t-metas").innerHTML=`<p class="muted" style="margin:8px 0 14px">O % é quanto tu já tem (teu + emprestado) em relação ao custo. A parte clarinha do anel é o emprestado.</p>
+  $("t-metas").innerHTML=`<p class="muted" style="margin:8px 0 14px">Nas metas parceladas, o % acompanha as parcelas pagas. Nas demais, acompanha o dinheiro disponível em relação ao objetivo.</p>
   ${S.metas.map((m,i)=>{const x=metaInfo(m);return `<div class="card meta" style="margin-bottom:12px">
     <div class="top2">${ring2(x,m.c||"#7B5CF0",84,9)}
       <div style="flex:1;min-width:0"><div style="display:flex;gap:6px;align-items:center"><input data-mt="${i}" data-f="e" value="${esc(m.e||"🎯")}" aria-label="Ícone" style="width:42px;font-size:22px;border:0;background:transparent;padding:0"><input class="nm" data-mt="${i}" data-f="nome" value="${esc(m.nome)}" aria-label="Nome da meta"></div>
-      <div class="muted">${x.alvo?(x.falta>0?`Faltam ${brl(x.falta)} pra ${brl0(x.alvo)}`:"Já tem o suficiente 🎉"):"Coloca quanto custa em Editar valores"}</div></div>
+      <div class="muted">${x.parcelada?(x.concluida?"Concluída · tudo quitado 🎉":`Faltam ${brl(x.restante)} para quitar`):x.alvo?(x.falta>0?`Faltam ${brl(x.falta)} pra ${brl0(x.alvo)}`:"Já tem o suficiente 🎉"):"Coloca quanto custa em Editar valores"}</div></div>
       <button class="x" data-act="delMeta" data-i="${i}" aria-label="Apagar meta">×</button></div>
-    ${x.alvo?`<div class="mbar"><div style="width:${x.pOwn*100}%;background:${m.c||"#7B5CF0"}"></div><div style="width:${x.pEmp*100}%;background:${m.c||"#7B5CF0"};opacity:.35"></div></div>
+    ${x.alvo&&!x.parcelada?`<div class="mbar"><div style="width:${x.pOwn*100}%;background:${m.c||"#7B5CF0"}"></div><div style="width:${x.pEmp*100}%;background:${m.c||"#7B5CF0"};opacity:.35"></div></div>
     <div class="mleg"><span><i style="background:${m.c||"#7B5CF0"}"></i>Meu ${brl0(x.tenho)}</span><span><i style="background:${m.c||"#7B5CF0"};opacity:.35"></i>Emprestado ${brl0(x.emp)}</span><span>Custo ${brl0(x.alvo)}</span></div>`:""}
-    <div class="facts"><div>Tenho${m.conta&&conta(m.conta)?` <span style="font-size:11px;opacity:.75">· ${esc(conta(m.conta).nome)}</span>`:""}<b>${brl0(x.tenho)}</b></div><div>Peguei emprestado<b>${brl0(x.emp)}</b></div><div>Parcela<b>${x.n?x.n+"x "+brl0(x.vp):"—"}</b></div>
+    ${x.parcelada&&x.alvo?`<div class="muted">Custo informado: ${brl0(x.alvo)}</div>`:""}
+    <div class="facts"><div>${x.parcelada?"Valor próprio informado":"Tenho"}${m.conta&&conta(m.conta)?` <span style="font-size:11px;opacity:.75">· ${esc(conta(m.conta).nome)}</span>`:""}<b>${brl0(x.tenho)}</b></div><div>Peguei emprestado<b>${brl0(x.emp)}</b></div><div>Parcela<b>${x.n?x.n+"x "+brl0(x.vp):"—"}</b></div>
       <div>Total a pagar<b>${brl0(x.totalFin)}</b></div><div>Juros<b style="color:${x.juros>0?"var(--bad)":"var(--ink)"}">${brl0(x.juros)}</b></div><div>Falta pagar<b>${brl0(x.restante)}</b></div></div>
     ${x.n?`<div class="muted">${x.pg} de ${x.n} parcelas pagas</div><div class="pbar"><div style="width:${x.pg/x.n*100}%;background:${m.c||"#7B5CF0"}"></div></div>`:""}
     <details ${metaAberta===i?"open":""}><summary>Editar valores</summary><div class="grid2" style="margin-top:10px">

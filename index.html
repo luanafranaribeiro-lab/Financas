@@ -490,6 +490,7 @@ const DEFAULTS={
   fixoMes:{},       // "mes|nome" -> valor diferente só naquele mês
   cartao:{fecha:28,vence:13,limite:8150}, // cartão Sicredi
   proj:{salario:4300,vale:550,diaDia:null,diaSal:5,diaVale:15,valeAuto:true},
+  salarioMes:{},    // mês -> salário líquido específico daquele mês
   rendaFeita:{},    // "mes|vale" / "mes|sal" -> já lançado ou dispensado (não repete) // projeção: renda do mês e gasto do dia a dia (null = média automática)
   projetos:[],  // {id,data,desc,cliente,valor,pago,recebidoPor,conta}
   tatConta:"sicredi", // onde entram os pagamentos da tattoo feitos pelo Frana
@@ -611,8 +612,9 @@ function mediaDiaDia(){
   if(!meses.length)return null;
   return Math.round(sum(meses,k=>sum(gastosPessoais(k).filter(g=>g.forma!=="cartao"),g=>g.valor))/meses.length*100)/100;
 }
+function salarioDe(k){const v=(S.salarioMes||{})[k];return v!=null?+v||0:+(S.proj||{}).salario||0}
 function projMes(k){
-  const P=S.proj||{}, sal=+P.salario||0, vale=+P.vale||0;
+  const P=S.proj||{}, sal=salarioDe(k), vale=+P.vale||0;
   const med=mediaDiaDia(), dd=P.diaDia!=null?+P.diaDia:(med!=null?med:vale);
   const fz=faturaDe(k), fat=fz.paga?0:fz.falta;
   const tatDev=tatDevolve(k), ent2=Math.round((sal+vale)*100)/100; /* o que a tattoo deve não conta: só entra quando ela pagar de verdade */
@@ -623,7 +625,7 @@ function projMes(k){
   return {sal,vale,tatDev,entra:ent2,fat,fatTat:fz.tat,fix,ct,contas,mt,mts,dd,ddAuto:P.diaDia==null,med,sai,sobra:Math.round((ent2-sai)*100)/100};
 }
 /* salário/vale já entraram este mês? (entrada lançada parecida) */
-function rendaCaiu(tipo){const P=S.proj||{},v=tipo==="vale"?(+P.vale||0):(+P.salario||0),cId=tipo==="vale"?"swile":null;
+function rendaCaiu(tipo){const P=S.proj||{},v=tipo==="vale"?(+P.vale||0):salarioDe(MES_HOJE),cId=tipo==="vale"?"swile":null;
   return v>0&&S.entradas.some(e=>(e.data||"").slice(0,7)===MES_HOJE&&!e.auto&&(e.renda===tipo||(cId&&e.conta===cId?Math.abs(e.valor-v)<=v*0.5:Math.abs(e.valor-v)<=v*0.2)))}
 /* no dia do vale, ele entra sozinho no Swile (uma vez por mês; se tu apagar, não volta) */
 function autoRenda(){
@@ -642,7 +644,7 @@ function restoMesAtual(){ /* o que ainda falta acontecer neste mês: salário/va
   /* salário/vale contam como "ainda vão cair" até aparecer uma entrada parecida lançada neste mês */
   const caiu=(v,cId)=>v>0&&S.entradas.some(e=>(e.data||"").slice(0,7)===MES_HOJE&&!e.auto&&(cId&&e.conta===cId?Math.abs(e.valor-v)<=v*0.5:Math.abs(e.valor-v)<=v*0.2));
   /* pendente se ainda não foi lançado e o dia dele ainda não passou (depois do dia, considera que já tá no saldo) */
-  const sal=(!rendaCaiu("sal")&&dia<=(+P.diaSal||5))?(+P.salario||0):0, vale=(!rendaCaiu("vale")&&dia<=(+P.diaVale||15))?(+P.vale||0):0;
+  const sal=(!rendaCaiu("sal")&&dia<=(+P.diaSal||5))?salarioDe(MES_HOJE):0, vale=(!rendaCaiu("vale")&&dia<=(+P.diaVale||15))?(+P.vale||0):0;
   const dd=Math.round(p.dd*Math.max(0,dm-dia)/dm*100)/100;
   return {sal,vale,dd,total:sal+vale}; /* dia a dia (estimativa) fica fora do número principal */
 }
@@ -727,9 +729,9 @@ function rInicio(){
   const virt=saldoVirtual(), fis=saldoFisico(), pend=pendentes(curHome), pendT=sum(pend,p=>p.valor);
   const gTot=sum(gastosPessoais(curHome),g=>g.valor), tarT=sum(S.tarot,t=>t.valor), ts=tatSaldo(), deve=tatDeve(curHome);
   $("t-inicio").innerHTML=`
-  ${(()=>{const P=S.proj||{},dia=+HOJE.slice(8,10);if(curHome!==MES_HOJE||!(+P.salario>0)||dia<(+P.diaSal||5)||(S.rendaFeita||{})[MES_HOJE+"|sal"]||rendaCaiu("sal"))return "";
+  ${(()=>{const P=S.proj||{},dia=+HOJE.slice(8,10),sal=salarioDe(MES_HOJE);if(curHome!==MES_HOJE||!(sal>0)||dia<(+P.diaSal||5)||(S.rendaFeita||{})[MES_HOJE+"|sal"]||rendaCaiu("sal"))return "";
     return `<div class="salcard"><div class="st"><span>💼</span><div><b>O salário caiu?</b><small>Confere o valor e lança no ${esc(conta("sicredi")?.nome||"Sicredi")}</small></div></div>
-    <div class="sr"><input type="text" inputmode="decimal" id="salValor" value="${inV(P.salario)}" aria-label="Valor do salário"><button class="btn" data-act="salLancar">Lançar</button></div>
+    <div class="sr"><input type="text" inputmode="decimal" id="salValor" value="${inV(sal)}" aria-label="Valor do salário"><button class="btn" data-act="salLancar">Lançar</button></div>
     <button class="linkbtn" data-act="salJa">Já tá no saldo, não lançar</button></div>`})()}
   ${INBOX.length?`<button class="inboxbtn" data-act="inbox"><span>📲</span><span style="flex:1"><b>${INBOX.length} ${INBOX.length===1?"gasto":"gastos"} da Carteira</b><small>toque pra classificar</small></span><span class="num" style="font-weight:800">${brl(sum(INBOX,x=>x.valor))} ›</span></button>`:""}
   <div class="homegrid"><div class="ha"><div class="hero"><small>Saldo pessoal</small><div class="big">${brl(virt+fis)}</div>
@@ -1094,7 +1096,9 @@ function sheetProjecao(){
     </div>`})()}
   <details style="margin-top:12px" ${projOpen?"open":""}><summary style="font-weight:700;color:var(--violet)">Ajustar valores</summary>
     <div class="stack" style="margin-top:8px">
-      <label class="f">Salário líquido<input type="text" inputmode="decimal" data-proj="salario" value="${inV(p.sal)}"></label>
+      <label class="f">Salário líquido de ${mshort(projK)}<input type="text" inputmode="decimal" data-salario-mes="${projK}" value="${inV(p.sal)}"></label>
+      ${(S.salarioMes||{})[projK]!=null?`<button class="linkbtn" data-act="salarioMesNormal" data-mes="${projK}">Voltar ao salário padrão neste mês</button>`:""}
+      <label class="f">Salário líquido padrão (todos os meses sem ajuste)<input type="text" inputmode="decimal" data-proj="salario" value="${inV((S.proj||{}).salario)}"></label>
       <label class="f">Dia que cai o salário<input type="text" inputmode="numeric" data-proj="diaSal" value="${(S.proj&&S.proj.diaSal)||5}"></label>
       <label class="f">Vale (Swile)<input type="text" inputmode="decimal" data-proj="vale" value="${inV(p.vale)}"></label>
       <label class="f">Dia que cai o vale<input type="text" inputmode="numeric" data-proj="diaVale" value="${(S.proj&&S.proj.diaVale)||15}"></label>
@@ -1492,6 +1496,7 @@ document.addEventListener("click",e=>{
     closeSheet();aplicarPagTattoo(v,c).then(()=>{commit();save();toast(`Reembolso de ${brl(v)} marcado como pago`)})}
   else if(a==="projecao"){projK=curHome>MES_HOJE?curHome:null;projOpen=false;$("sheet").innerHTML="";sheetProjecao()}
   else if(a==="projM"){projK=shiftM(projK,+b.dataset.d);if(projK<MES_HOJE)projK=MES_HOJE;sheetProjecao()}
+  else if(a==="salarioMesNormal"){if(S.salarioMes)delete S.salarioMes[b.dataset.mes];projOpen=true;commit();sheetProjecao()}
   else if(a==="valeAuto"){S.proj.valeAuto=b.dataset.v==="1";projOpen=true;commit();sheetProjecao()}
   else if(a==="projAuto"){S.proj.diaDia=null;commit();sheetProjecao()}
   else if(a==="fxMes"){fxCtx={volta:$("sheet").innerHTML&&document.querySelector("#sheet [data-act=listaMes]")?"lista":null};sheetFixoMes(b.dataset.n,b.dataset.k)}
@@ -1597,6 +1602,7 @@ function aplicaCampo(t){
   else if(d.mt!==undefined){const m=S.metas[+d.mt];m[d.f]=["nome","e","inicio"].includes(d.f)?t.value:num(t.value);metaAberta=+d.mt}
   else if(d.fx!==undefined){const f=S.fixos[+d.fx];f[+d.c]=d.c==="1"?num(t.value):t.value}
   else if(d.ap!==undefined){const x=S.aPagar[+d.ap];x[d.f]=d.f==="valor"?num(t.value):t.value}
+  else if(d.salarioMes){S.salarioMes=S.salarioMes||{};const v=num(t.value);if(v<0)return;if(Math.abs(v-(+(S.proj||{}).salario||0))<0.005)delete S.salarioMes[d.salarioMes];else S.salarioMes[d.salarioMes]=v;projOpen=true;setTimeout(()=>{commit();if($("sheet").innerHTML)sheetProjecao()},0);return}
   else if(d.proj){S.proj=S.proj||{};projOpen=true;S.proj[d.proj]=num(t.value);setTimeout(()=>{commit();if($("sheet").innerHTML)sheetProjecao()},0);return}
   else if(d.ct!==undefined){const c=S.cats[+d.ct],old=c.n;c[d.f]=t.value;if(d.f==="n")S.gastos.forEach(g=>{if(g.cat===old)g.cat=t.value})}
   else return;
